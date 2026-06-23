@@ -1,0 +1,314 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "http2registry — IP Address & ASN Registry Lookup API",
+    "description": "Resolves IP addresses to RIR registry data (prefix2reg) and AS numbers to\ntheir RIR registration records (asn2reg).\n\nTwo MMDB databases are built automatically from gzipped CSVs fetched from\nthe letstool CDN and refreshed once per day at 12:30 UTC:\n- **prefix2reg** — `https://cdn.letstool.net/prefix2reg/csv`\n  (`prefix,mask,size,registry,reg_country,ip_version,status,since`)\n- **asn2reg** — `https://cdn.letstool.net/asn2reg/csv`\n  (`asn,registry,reg_country,status,since,abuse_email,organization,last_update`)\n\nA single endpoint (`POST /api/v1/registry`) auto-detects the query type:\n- **IP address** (IPv4 or IPv6) → queries the `prefix2reg` database\n- **AS number** (e.g. `AS13335`, case-insensitive) → queries the `asn2reg` database\n",
+    "version": "1.0.0",
+    "license": {
+      "name": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080",
+      "description": "Local server"
+    }
+  ],
+  "paths": {
+    "/api/v1/registry": {
+      "post": {
+        "summary": "Look up an IP address or AS number",
+        "description": "Accepts a **single query** containing either an IP address or an AS number.\n\n**Query type detection:**\n- If the query is a valid IPv4 or IPv6 address → routes to the `prefix2reg` database.\n  Returns the matched IP prefix with its RIR registry, country, status, and allocation date.\n- If the query matches `AS<number>` (case-insensitive, e.g. `AS13335`, `as13335`) →\n  routes to the `asn2reg` database. Returns the AS registration data including\n  organization, registry, country, status, abuse contact, and dates.\n\n**Response `query_type`** field indicates which database was queried:\n`\"ip\"` or `\"asnum\"`.\n",
+        "operationId": "registryLookup",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupRequest"
+              },
+              "examples": {
+                "ipv4": {
+                  "summary": "IPv4 address lookup",
+                  "value": {
+                    "query": "1.1.1.1"
+                  }
+                },
+                "ipv6": {
+                  "summary": "IPv6 address lookup",
+                  "value": {
+                    "query": "2606:4700::"
+                  }
+                },
+                "asnum_upper": {
+                  "summary": "AS number (uppercase)",
+                  "value": {
+                    "query": "AS13335"
+                  }
+                },
+                "asnum_lower": {
+                  "summary": "AS number (lowercase)",
+                  "value": {
+                    "query": "as13335"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Lookup result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LookupResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Method not allowed — only POST is accepted"
+          }
+        }
+      }
+    },
+    "/db/prefix2reg": {
+      "get": {
+        "summary": "Download the current prefix2reg.mmdb database file",
+        "description": "Serves the current `prefix2reg.mmdb` binary for peer instances that want to\nsynchronise without fetching from the CDN.\n",
+        "operationId": "getPrefix2regDB",
+        "responses": {
+          "200": {
+            "description": "prefix2reg.mmdb binary file",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Database not yet built"
+          }
+        }
+      }
+    },
+    "/db/as2reg": {
+      "get": {
+        "summary": "Download the current asn2reg.mmdb database file",
+        "description": "Serves the current `asn2reg.mmdb` binary for peer instances that want to\nsynchronise without fetching from the CDN.\n",
+        "operationId": "getAsn2regDB",
+        "responses": {
+          "200": {
+            "description": "asn2reg.mmdb binary file",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Database not yet built"
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "OpenAPI 3.1 specification (this document, JSON format)",
+        "operationId": "getOpenAPI",
+        "responses": {
+          "200": {
+            "description": "OpenAPI JSON document",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "summary": "Embedded interactive web UI",
+        "description": "Browser-based interface for IP address and AS number registry lookup.\nSupports dark/light themes and 15 languages with RTL support.\n",
+        "operationId": "getUI",
+        "responses": {
+          "200": {
+            "description": "HTML web UI",
+            "content": {
+              "text/html": {}
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "LookupRequest": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "IP address (IPv4 or IPv6) or AS number in the format `AS<number>` (case-insensitive). Examples: `\"1.1.1.1\"`, `\"2606:4700::\"`, `\"AS13335\"`, `\"as15169\"`.\n",
+            "example": "1.1.1.1"
+          }
+        }
+      },
+      "LookupResponse": {
+        "type": "object",
+        "required": [
+          "status",
+          "query_type",
+          "query"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "SUCCESS",
+              "NOTFOUND",
+              "ERROR"
+            ],
+            "description": "- `SUCCESS`: query matched a record in the database.\n- `NOTFOUND`: query was valid but no record was found.\n- `ERROR`: malformed request, unknown query type, or database not yet initialised.\n"
+          },
+          "query_type": {
+            "type": "string",
+            "enum": [
+              "ip",
+              "asnum",
+              "unknown"
+            ],
+            "description": "The detected query type. `\"ip\"` for IP address queries (prefix2reg), `\"asnum\"` for AS number queries (asn2reg), `\"unknown\"` for unrecognised input.\n"
+          },
+          "query": {
+            "type": "string",
+            "description": "The original query string as received."
+          },
+          "answer": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrefixRegAnswer"
+              },
+              {
+                "$ref": "#/components/schemas/ASNRegAnswer"
+              }
+            ],
+            "description": "Present on `SUCCESS` and `NOTFOUND` statuses. The schema depends on `query_type`: `PrefixRegAnswer` for `\"ip\"`, `ASNRegAnswer` for `\"asnum\"`.\n"
+          }
+        }
+      },
+      "PrefixRegAnswer": {
+        "type": "object",
+        "description": "Answer for an IP address query (prefix2reg lookup). Returns the RIR registry data for the matched IP prefix.\n",
+        "required": [
+          "ip"
+        ],
+        "properties": {
+          "ip": {
+            "type": "string",
+            "description": "The queried IP address in canonical form.",
+            "example": "1.1.1.1"
+          },
+          "prefix": {
+            "type": "string",
+            "description": "The IP prefix (CIDR notation) that matches the queried address.",
+            "example": "1.1.1.0/24"
+          },
+          "size": {
+            "type": "string",
+            "description": "Number of IP addresses in the matched prefix. Decimal for IPv4 (e.g. `\"256\"` for a /24). Power-of-two notation for IPv6 (e.g. `\"2^96\"` for a /32).\n",
+            "example": "256"
+          },
+          "registry": {
+            "type": "string",
+            "description": "The Regional Internet Registry (RIR) or National Internet Registry (NIR) responsible for this prefix. Values: `arin`, `apnic`, `ripe`, `lacnic`, `afrinic`.\n",
+            "example": "apnic"
+          },
+          "reg_country": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2 country code of the registry allocation.",
+            "example": "AU"
+          },
+          "status": {
+            "type": "string",
+            "description": "Allocation status. Typical values `assigned` or `allocated`.",
+            "example": "assigned"
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix timestamp of the original allocation/assignment date. 0 means unknown.",
+            "example": 1313020800
+          },
+          "ip_version": {
+            "type": "integer",
+            "description": "IP protocol version of the prefix. Either 4 or 6.",
+            "example": 4
+          }
+        }
+      },
+      "ASNRegAnswer": {
+        "type": "object",
+        "description": "Answer for an AS number query (asn2reg lookup). Returns the RIR registration data for the AS number.\n",
+        "required": [
+          "asnum"
+        ],
+        "properties": {
+          "asnum": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The AS number.",
+            "example": 13335
+          },
+          "registry": {
+            "type": "string",
+            "description": "The Regional Internet Registry (RIR) responsible for this ASN. Values: `arin`, `apnic`, `ripe`, `lacnic`, `afrinic`.\n",
+            "example": "arin"
+          },
+          "reg_country": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2 country code of the registry allocation.",
+            "example": "US"
+          },
+          "status": {
+            "type": "string",
+            "description": "Allocation status. Typical values `assigned` or `allocated`.",
+            "example": "assigned"
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix timestamp of the original AS number assignment date. 0 means unknown.",
+            "example": 1000944000
+          },
+          "abuse_email": {
+            "type": "string",
+            "description": "Abuse contact email address for this AS number. May be empty.",
+            "example": "abuse@cloudflare.com"
+          },
+          "organization": {
+            "type": "string",
+            "description": "Name of the organization that holds this AS number.",
+            "example": "Cloudflare, Inc."
+          },
+          "last_update": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix timestamp of the last RIR record update for this AS number.",
+            "example": 1718740034
+          }
+        }
+      }
+    }
+  }
+}
